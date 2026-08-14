@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Exara Labs</title>
+<style>
+  :root {
+    --fg: #f2f2f2;
+    --bg: #000000;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    overflow: hidden;
+    letter-spacing: 0.18em;
+  }
+  canvas#bg {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 0;
+  }
+  .frame {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+  }
+  .corner {
+    position: absolute;
+    width: 34px;
+    height: 34px;
+    border: 2px solid var(--fg);
+  }
+  .corner.tl { top: 22px; left: 22px; border-right: none; border-bottom: none; }
+  .corner.tr { top: 22px; right: 22px; border-left: none; border-bottom: none; }
+  .corner.bl { bottom: 22px; left: 22px; border-right: none; border-top: none; }
+  .corner.br { bottom: 22px; right: 22px; border-left: none; border-top: none; }
+
+  .wordmark {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+    text-align: center;
+    pointer-events: none;
+  }
+  .wordmark h1 {
+    font-size: clamp(1.6rem, 5vw, 3.2rem);
+    font-weight: 500;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+  }
+  .wordmark p {
+    margin-top: 1rem;
+    font-size: 0.7rem;
+    opacity: 0.55;
+    letter-spacing: 0.35em;
+  }
+
+  nav.bottom {
+    position: fixed;
+    bottom: 34px;
+    left: 60px;
+    z-index: 3;
+    display: flex;
+    gap: 0.9rem;
+    align-items: center;
+    font-size: 0.68rem;
+  }
+  nav.bottom a {
+    color: var(--fg);
+    text-decoration: none;
+    opacity: 0.85;
+    transition: opacity 0.2s ease;
+  }
+  nav.bottom a:hover { opacity: 0.4; }
+  nav.bottom .dot { opacity: 0.4; }
+
+  .location {
+    position: fixed;
+    bottom: 34px;
+    right: 60px;
+    z-index: 3;
+    font-size: 0.68rem;
+    opacity: 0.85;
+  }
+
+  @media (max-width: 640px) {
+    nav.bottom { left: 24px; gap: 0.5rem; font-size: 0.6rem; }
+    .location { right: 24px; font-size: 0.6rem; }
+  }
+</style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+
+  <div class="frame">
+    <span class="corner tl"></span>
+    <span class="corner tr"></span>
+    <span class="corner bl"></span>
+    <span class="corner br"></span>
+  </div>
+
+  <div class="wordmark">
+    <h1>Exara Labs</h1>
+    <p>Research &amp; applied intelligence</p>
+  </div>
+
+  <nav class="bottom">
+    <a href="#">CAREERS</a><span class="dot">&middot;</span>
+    <a href="#">ABOUT</a><span class="dot">&middot;</span>
+    <a href="#">TEAM</a><span class="dot">&middot;</span>
+    <a href="#">OFFICE</a>
+  </nav>
+  <div class="location">SOHO, NYC</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('bg');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  let W, H, DPR;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.width = Math.floor(innerWidth * DPR);
+    H = canvas.height = Math.floor(innerHeight * DPR);
+    canvas.style.width = innerWidth + 'px';
+    canvas.style.height = innerHeight + 'px';
+  }
+  resize();
+  addEventListener('resize', resize);
+
+  // 2D value-noise flow field
+  const perm = new Uint8Array(512);
+  const p = [...Array(256).keys()];
+  for (let i = 255; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    [p[i], p[j]] = [p[j], p[i]];
+  }
+  for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  function lerp(a, b, t) { return a + t * (b - a); }
+  function grad(h, x, y) {
+    switch (h & 3) {
+      case 0: return x + y;
+      case 1: return -x + y;
+      case 2: return x - y;
+      default: return -x - y;
+    }
+  }
+  function noise(x, y) {
+    const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
+    x -= Math.floor(x); y -= Math.floor(y);
+    const u = fade(x), v = fade(y);
+    const aa = perm[perm[X] + Y], ab = perm[perm[X] + Y + 1];
+    const ba = perm[perm[X + 1] + Y], bb = perm[perm[X + 1] + Y + 1];
+    return lerp(
+      lerp(grad(aa, x, y), grad(ba, x - 1, y), u),
+      lerp(grad(ab, x, y - 1), grad(bb, x - 1, y - 1), u),
+      v
+    );
+  }
+
+  // Bayer 8x8 ordered dithering matrix
+  const bayer = [
+     0,32, 8,40, 2,34,10,42,
+    48,16,56,24,50,18,58,26,
+    12,44, 4,36,14,46, 6,38,
+    60,28,52,20,62,30,54,22,
+     3,35,11,43, 1,33, 9,41,
+    51,19,59,27,49,17,57,25,
+    15,47, 7,39,13,45, 5,37,
+    63,31,55,23,61,29,53,21
+  ].map(v => (v + 0.5) / 64);
+
+  const CELL = 6; // dot cell size in CSS px
+  let t = 0;
+
+  function frame() {
+    t += 0.0016;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#e8e8e8';
+
+    const cell = CELL * DPR;
+    const cols = Math.ceil(W / cell);
+    const rows = Math.ceil(H / cell);
+    const scale = 2.4;
+
+    for (let gy = 0; gy < rows; gy++) {
+      for (let gx = 0; gx < cols; gx++) {
+        const nx = gx / cols;
+        const ny = gy / rows;
+        // layered flowing noise -> intensity of the "wave"
+        let n = noise(nx * scale + t * 2.0, ny * scale - t * 1.2);
+        n += 0.5 * noise(nx * scale * 2.1 - t, ny * scale * 2.1 + t * 0.6);
+        n = (n * 0.55) + 0.5;
+        // shape a flowing diagonal river of brightness
+        const flow = 0.28 * noise(nx * 1.8 + t * 0.6, ny * 1.8 - t * 0.4);
+        const band = Math.abs((nx - ny) + flow);
+        let bright = n * (1.0 - Math.min(band * 2.4, 1));
+        bright = Math.max(0, bright);
+        bright = Math.pow(bright, 2.3);
+
+        const b = bayer[(gy & 7) * 8 + (gx & 7)];
+        if (bright > b) {
+          const r = cell * 0.42 * Math.min(1, 0.4 + bright);
+          const cx = gx * cell + cell / 2;
+          const cy = gy * cell + cell / 2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, 6.2832);
+          ctx.fill();
+        }
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+</script>
+</body>
+</html>
